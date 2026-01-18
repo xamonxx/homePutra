@@ -1,20 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePerformance } from "@/hooks/usePerformance";
 
+// Optimized: Reduced quality for faster loading (w=1200 instead of w=2000)
 const heroImages = [
-  "https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?auto=format&fit=crop&w=2000&q=80",
-  "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=2000&q=80",
-  "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=2000&q=80",
+  "https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?auto=format&fit=crop&w=1200&q=75",
+  "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1200&q=75",
+  "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=1200&q=75",
 ];
 
 export default function HeroSection() {
   const { shouldReduceAnimations, isLowEnd } = usePerformance();
   const [currentBg, setCurrentBg] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [loadedImages, setLoadedImages] = useState<Set<number>>(new Set([0])); // Only first image loaded initially
+
+  // Preload next image when slideshow changes
+  const preloadNextImage = useCallback((nextIndex: number) => {
+    if (!loadedImages.has(nextIndex)) {
+      setLoadedImages(prev => new Set([...prev, nextIndex]));
+    }
+  }, [loadedImages]);
 
   useEffect(() => {
     setIsLoaded(true);
@@ -23,37 +32,47 @@ export default function HeroSection() {
     if (shouldReduceAnimations) return;
 
     const interval = setInterval(() => {
-      setCurrentBg((prev) => (prev + 1) % heroImages.length);
+      setCurrentBg((prev) => {
+        const next = (prev + 1) % heroImages.length;
+        // Preload the next image before showing
+        preloadNextImage(next);
+        return next;
+      });
     }, 6000);
     return () => clearInterval(interval);
-  }, [shouldReduceAnimations]);
+  }, [shouldReduceAnimations, preloadNextImage]);
 
   return (
     <section className="relative min-h-screen flex items-center overflow-hidden bg-[#0a0c10]">
       {/* Background Slideshow */}
       <div className="absolute inset-0 z-0">
         {heroImages.map((img, idx) => (
-          <div
-            key={idx}
-            className={`absolute inset-0 transition-opacity duration-2000 ease-out ${
-              currentBg === idx ? "opacity-100" : "opacity-0"
-            }`}
-          >
-            <Image
-              src={img}
-              alt="Hero Background"
-              fill
-              priority={idx === 0}
-              quality={isLowEnd ? 60 : 85}
-              // OPTIMASI PENTING: Mobile cuma download size kecil (640px), Tablet (1024px), Desktop (full)
-              sizes="(max-width: 640px) 640px, (max-width: 1024px) 1024px, 100vw"
-              className={`object-cover ${!shouldReduceAnimations ? (currentBg === idx ? "scale-100" : "scale-105") : ""} transition-transform duration-2000`}
-            />
-          </div>
+          // Only render images that have been loaded
+          loadedImages.has(idx) && (
+            <div
+              key={idx}
+              className={`absolute inset-0 transition-opacity duration-1000 ease-out ${
+                currentBg === idx ? "opacity-100" : "opacity-0"
+              }`}
+            >
+              <Image
+                src={img}
+                alt="Hero Background"
+                fill
+                priority={idx === 0}
+                loading={idx === 0 ? "eager" : "lazy"}
+                quality={isLowEnd ? 50 : 75}
+                // Optimized sizes for different viewports
+                sizes="100vw"
+                className={`object-cover ${!shouldReduceAnimations ? (currentBg === idx ? "scale-100" : "scale-102") : ""} transition-transform duration-1000`}
+                placeholder="empty"
+              />
+            </div>
+          )
         ))}
-        {/* Overlay Gradients - Simplified for low end */}
-        <div className="absolute inset-0 bg-linear-to-r from-black/90 via-black/60 to-black/40 z-10"></div>
-        <div className="absolute inset-0 bg-linear-to-t from-[#0a0c10] via-transparent to-black/40 z-10"></div>
+        {/* Simplified Overlay Gradients */}
+        <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-black/40 z-10"></div>
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0a0c10] via-transparent to-black/40 z-10"></div>
         
         {/* Decorative Grid - Disable on mobile/low-end for performance */}
         {!isLowEnd && (
@@ -64,11 +83,11 @@ export default function HeroSection() {
         )}
       </div>
 
-      {/* Decorative Elements - Hide on mobile & low end to save GPU */}
+      {/* Decorative Elements - Only on desktop high-end */}
       {!isLowEnd && (
         <>
-          <div className="hidden lg:block absolute top-1/4 right-10 w-64 h-64 bg-[#ffb204]/10 rounded-full blur-[120px] z-0"></div>
-          <div className="hidden lg:block absolute bottom-1/4 left-10 w-48 h-48 bg-[#ffb204]/5 rounded-full blur-[100px] z-0"></div>
+          <div className="hidden lg:block absolute top-1/4 right-10 w-64 h-64 bg-[#ffb204]/10 rounded-full blur-[80px] z-0"></div>
+          <div className="hidden lg:block absolute bottom-1/4 left-10 w-48 h-48 bg-[#ffb204]/5 rounded-full blur-[60px] z-0"></div>
         </>
       )}
 
@@ -79,7 +98,7 @@ export default function HeroSection() {
           <div className="text-center lg:text-left">
             {/* Badge */}
             <div
-              className={`inline-flex items-center gap-3 px-5 py-2 rounded-full border border-[#ffb204]/30 bg-[#ffb204]/5 backdrop-blur-sm mb-8 transition-all duration-1000 ${
+              className={`inline-flex items-center gap-3 px-5 py-2 rounded-full border border-[#ffb204]/30 bg-[#ffb204]/5 mb-8 transition-all duration-700 ${
                 isLoaded ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
               }`}
             >
@@ -97,14 +116,14 @@ export default function HeroSection() {
 
             {/* Main Title */}
             <h1
-              className={`text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-serif leading-[1.1] mb-6 transition-all duration-1000 delay-200 ${
+              className={`text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-serif leading-[1.1] mb-6 transition-all duration-700 delay-100 ${
                 isLoaded ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
               }`}
             >
               <span className="text-white">Wujudkan</span>
               <br />
               <span className="relative">
-                <span className="text-transparent bg-clip-text bg-linear-to-r from-[#ffb204] via-yellow-400 to-[#ffb204] italic">
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#ffb204] via-yellow-400 to-[#ffb204] italic">
                   Rumah Impian
                 </span>
                 <svg className="absolute -bottom-2 left-0 w-full h-3 text-[#ffb204]/30" viewBox="0 0 200 12" preserveAspectRatio="none">
@@ -117,7 +136,7 @@ export default function HeroSection() {
 
             {/* Subtitle */}
             <p
-              className={`text-gray-400 text-lg lg:text-xl max-w-xl mx-auto lg:mx-0 leading-relaxed mb-10 transition-all duration-1000 delay-300 ${
+              className={`text-gray-400 text-lg lg:text-xl max-w-xl mx-auto lg:mx-0 leading-relaxed mb-10 transition-all duration-700 delay-200 ${
                 isLoaded ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
               }`}
             >
@@ -127,7 +146,7 @@ export default function HeroSection() {
 
             {/* CTA Buttons */}
             <div
-              className={`flex flex-wrap gap-4 justify-center lg:justify-start mb-12 transition-all duration-1000 delay-400 ${
+              className={`flex flex-wrap gap-4 justify-center lg:justify-start mb-12 transition-all duration-700 delay-300 ${
                 isLoaded ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
               }`}
             >
@@ -135,7 +154,7 @@ export default function HeroSection() {
                 href="/calculator"
                 className="group relative overflow-hidden h-14 px-8 flex items-center justify-center gap-3 bg-[#ffb204] text-black font-bold rounded-xl transition-all duration-300 hover:shadow-2xl hover:shadow-[#ffb204]/30 hover:-translate-y-0.5"
               >
-                <span className="absolute inset-0 bg-linear-to-r from-yellow-400 to-[#ffb204] opacity-0 group-hover:opacity-100 transition-opacity"></span>
+                <span className="absolute inset-0 bg-gradient-to-r from-yellow-400 to-[#ffb204] opacity-0 group-hover:opacity-100 transition-opacity"></span>
                 <span className="relative flex items-center gap-2">
                   <span className="material-symbols-outlined text-xl">calculate</span>
                   Hitung Estimasi
@@ -143,7 +162,7 @@ export default function HeroSection() {
               </Link>
               <Link
                 href="#portfolio"
-                className="h-14 px-8 flex items-center justify-center gap-3 border-2 border-white/20 bg-white/5 backdrop-blur-sm text-white font-semibold rounded-xl transition-all duration-300 hover:bg-white/10 hover:border-white/30"
+                className="h-14 px-8 flex items-center justify-center gap-3 border-2 border-white/20 bg-white/5 text-white font-semibold rounded-xl transition-all duration-300 hover:bg-white/10 hover:border-white/30"
               >
                 <span className="material-symbols-outlined text-xl">photo_library</span>
                 Lihat Portfolio
@@ -153,19 +172,19 @@ export default function HeroSection() {
 
           {/* Right Content - Featured Card */}
           <div
-            className={`hidden lg:block transition-all duration-1000 delay-500 ${
+            className={`hidden lg:block transition-all duration-700 delay-400 ${
               isLoaded ? "opacity-100 translate-x-0" : "opacity-0 translate-x-12"
             }`}
           >
             <div className="relative">
               {/* Glow Effect - Disable on low end */}
               {!isLowEnd && (
-                <div className="absolute -inset-4 bg-linear-to-r from-[#ffb204]/20 to-transparent rounded-3xl blur-2xl"></div>
+                <div className="absolute -inset-4 bg-gradient-to-r from-[#ffb204]/20 to-transparent rounded-3xl blur-xl"></div>
               )}
               
               {/* Card - Solid background on low end for performance */}
               <div className={`relative rounded-3xl p-8 overflow-hidden border border-white/10 ${
-                isLowEnd ? "bg-[#0a0c10]" : "bg-linear-to-br from-white/10 to-white/2 backdrop-blur-xl"
+                isLowEnd ? "bg-[#0a0c10]" : "bg-gradient-to-br from-white/10 to-white/5"
               }`}>
                 {/* Corner Accents */}
                 <div className="absolute top-0 left-0 w-20 h-20 border-t-2 border-l-2 border-[#ffb204]/50 rounded-tl-3xl"></div>
@@ -223,7 +242,10 @@ export default function HeroSection() {
         {heroImages.map((_, idx) => (
           <button
             key={idx}
-            onClick={() => setCurrentBg(idx)}
+            onClick={() => {
+              preloadNextImage(idx);
+              setCurrentBg(idx);
+            }}
             className={`transition-all duration-300 rounded-full ${
               currentBg === idx
                 ? "w-8 h-2 bg-[#ffb204]"
@@ -237,7 +259,7 @@ export default function HeroSection() {
       {/* Scroll Indicator - Hide on low end / reduced motion */}
       {!shouldReduceAnimations && (
         <div className="absolute bottom-10 right-10 z-20 hidden lg:flex flex-col items-center gap-2">
-          <div className="w-px h-16 bg-linear-to-b from-transparent via-white/30 to-transparent relative overflow-hidden">
+          <div className="w-px h-16 bg-gradient-to-b from-transparent via-white/30 to-transparent relative overflow-hidden">
             <div className="absolute top-0 left-0 w-full h-1/2 bg-[#ffb204] animate-scroll-down"></div>
           </div>
           <span className="text-[9px] uppercase tracking-[0.3em] text-white/50 rotate-90 origin-center translate-y-6">
@@ -247,7 +269,7 @@ export default function HeroSection() {
       )}
 
       {/* Mobile Bottom Gradient */}
-      <div className="absolute bottom-0 left-0 right-0 h-32 bg-linear-to-t from-[#0a0c10] to-transparent z-10 pointer-events-none"></div>
+      <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-[#0a0c10] to-transparent z-10 pointer-events-none"></div>
 
       <style jsx>{`
         @keyframes scroll-down {
@@ -261,3 +283,4 @@ export default function HeroSection() {
     </section>
   );
 }
+
